@@ -1,0 +1,40 @@
+# Every push to main: build Grabber.exe on GitHub's Windows machines and publish it as the
+# newest release.
+# The download link https://github.com/benpaq/grabber/releases/latest/download/Grabber.exe
+# always points at the newest build.
+name: Build and publish Grabber
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: publish
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stamp build number
+        shell: pwsh
+        run: |
+          $p = 'src/Program.cs'
+          $s = [IO.File]::ReadAllText($p)
+          $s = $s.Replace('Version = "1.0"', 'Version = "1.0.${{ github.run_number }}"')
+          [IO.File]::WriteAllText($p, $s, (New-Object Text.UTF8Encoding $true))
+      - name: Build Grabber.exe
+        shell: cmd
+        run: build.bat
+      - name: Source zip
+        run: git archive --format=zip --prefix=grabber/ -o Grabber-source.zip HEAD
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Grabber build ${{ github.run_number }}
+          body: ${{ github.event.head_commit.message }}
+          make_latest: true
+          files: |
+            Grabber.exe
+            Grabber-source.zip
