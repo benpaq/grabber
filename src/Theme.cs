@@ -38,7 +38,7 @@ namespace Grabber
         // ---- Fluent / MDL2 icon glyphs ----
         public static readonly string GDownload = G(0xE896), GSettings = G(0xE713), GRefresh = G(0xE72C),
             GFolder = G(0xE838), GPaste = G(0xE77F), GClear = G(0xE894), GStop = G(0xE71A), GBrowse = G(0xE8DA),
-            GCheck = G(0xE73E), GLink = G(0xE71B);
+            GCheck = G(0xE73E), GLink = G(0xE71B), GUpdate = G(0xE777);
         static string G(int code) { return ((char)code).ToString(); }
 
         // ---- DPI ----

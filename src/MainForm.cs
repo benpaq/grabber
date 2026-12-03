@@ -13,7 +13,7 @@ namespace Grabber
 {
     class MainForm : Form
     {
-        enum Busy { None, Installing, Updating, Downloading }
+        enum Busy { None, Installing, Updating, Downloading, AppUpdating }
 
         readonly string appDir;
         readonly Settings settings;
@@ -26,7 +26,7 @@ namespace Grabber
         InputBox urlsBox, outBox;
         Toggle chkVideo, chkAudio, chkThumb, chkSubs, chkTags, chkPlaylist, chkSponsor;
         Dropdown cboVideoFmt, cboRes, cboAudioFmt, cboAudioQ, cboCookies;
-        FlatButton btnDownload, btnCancel, btnSettings, btnUpdate, btnPaste, btnClear, btnBrowse, btnOpen, btnClearLog;
+        FlatButton btnDownload, btnCancel, btnSettings, btnUpdate, btnAppUpdate, btnPaste, btnClear, btnBrowse, btnOpen, btnClearLog;
         Divider divider;
         SlimProgress progress;
         RichTextBox rtbLog;
@@ -38,7 +38,7 @@ namespace Grabber
         Busy busy = Busy.None;
         readonly Proc proc = new Proc();
         volatile bool cancelRequested;
-        int errorCount, passIndex, passCount;
+        int errorCount, passIndex, passCount, availableBuild;
         string passName = "", itemText = "", lastOutDir = "";
         readonly List<string> hints = new List<string>();
 
@@ -102,7 +102,10 @@ namespace Grabber
             btnSettings.Click += delegate { ShowSettings(); };
             btnUpdate.Click += delegate { StartUpdate(); };
             tip.SetToolTip(btnUpdate, "YouTube changes things often. If downloads start failing, update first.");
-            Controls.AddRange(new Control[] { logo, title, subtitle, btnSettings, btnUpdate });
+            btnAppUpdate = new FlatButton("Check for updates", ButtonKind.Ghost, Theme.GUpdate);
+            btnAppUpdate.Click += delegate { AppUpdateClicked(); };
+            tip.SetToolTip(btnAppUpdate, "Check for a newer version of " + AppInfo.Name + " and install it.");
+            Controls.AddRange(new Control[] { logo, title, subtitle, btnAppUpdate, btnSettings, btnUpdate });
 
             // links card
             linksCard = new Card();
@@ -251,6 +254,9 @@ namespace Grabber
             btnUpdate.SetBounds(M + W - bw, Theme.D(24), bw, Theme.D(34));
             bw = btnSettings.GetPreferredSize(Size.Empty).Width;
             btnSettings.SetBounds(btnUpdate.Left - Theme.D(4) - bw, Theme.D(24), bw, Theme.D(34));
+            bw = btnAppUpdate.GetPreferredSize(Size.Empty).Width;
+            btnAppUpdate.SetBounds(btnSettings.Left - Theme.D(4) - bw, Theme.D(24), bw, Theme.D(34));
+            subtitle.Visible = subtitle.Right < btnAppUpdate.Left - Theme.D(8);
             y = Theme.D(80);
 
             // links card
@@ -422,6 +428,7 @@ namespace Grabber
             }
             else if (settings.GetBool("autoUpdate", true)) StartUpdate();
             else ShowVersion();
+            if (settings.GetBool("autoUpdate", true)) CheckForAppUpdate(true);
         }
 
         void ShowVersion()
@@ -429,7 +436,12 @@ namespace Grabber
             ThreadPool.QueueUserWorkItem(delegate
             {
                 string v = tools.HasYtDlp ? Tools.Quick(tools.YtDlp, "--version") : null;
-                Ui(delegate { SetStatus(v != null ? "Ready  ·  yt-dlp " + v : "Ready."); });
+                string app = Updater.CurrentBuild > 0 ? AppInfo.Name + " build " + Updater.CurrentBuild : AppInfo.Name + " (local build)";
+                Ui(delegate
+                {
+                    if (busy != Busy.None) return;
+                    SetStatus("Ready  \u00B7  " + app + (v != null ? "  \u00B7  yt-dlp " + v : ""));
+                });
             });
         }
 
@@ -503,7 +515,14 @@ namespace Grabber
             var args = new List<string> { "--ignore-config", "--update-to", Nightly ? "nightly" : "stable" };
             var t = new Thread(delegate()
             {
-                try { proc.Run(tools.YtDlp, args, tools.Dir, delegate(string line) { Ui(delegate { Log(line, Theme.Info); }); }); }
+                try
+                {
+                    proc.Run(tools.YtDlp, args, tools.Dir, delegate(string line)
+                    {
+                        Color c = line.StartsWith("ERROR:") ? Theme.Error : line.StartsWith("WARNING:") ? Theme.Warn : Theme.Info;
+                        Ui(delegate { Log(line, c); });
+                    });
+                }
                 catch (Exception ex) { Ui(delegate { Log("Update check failed: " + ex.Message, Theme.Warn); }); }
                 Ui(delegate
                 {
@@ -515,6 +534,128 @@ namespace Grabber
             });
             t.IsBackground = true;
             t.Start();
+        }
+
+        // ------------------------------------------------------------------ updating Grabber itself
+
+        void AppUpdateClicked()
+        {
+            if (busy != Busy.None) return;
+            if (availableBuild > Updater.CurrentBuild) OfferAppUpdate(availableBuild);
+            else CheckForAppUpdate(false);
+        }
+
+        /// <summary>Asks GitHub for the newest build. quiet = launch check: no dialogs, just highlights the button.</summary>
+        void CheckForAppUpdate(bool quiet)
+        {
+            if (!quiet)
+            {
+                btnAppUpdate.Enabled = false;
+                btnAppUpdate.Text = "Checking...";
+                DoLayoutNow();
+            }
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                int latest = -1;
+                string error = null;
+                try { latest = Updater.LatestBuild(); }
+                catch (Exception ex) { error = ex.Message; }
+                Ui(delegate
+                {
+                    if (!quiet)
+                    {
+                        btnAppUpdate.Enabled = busy == Busy.None;
+                        btnAppUpdate.Text = "Check for updates";
+                        DoLayoutNow();
+                    }
+                    if (error != null)
+                    {
+                        if (quiet) { Log("Couldn't check for " + AppInfo.Name + " updates: " + error, Theme.Faint); return; }
+                        if (Dialogs.Ask(this, "Couldn't check for updates", error +
+                            "\n\nYou can always get the newest version from the downloads page.", "Open downloads page", "Close"))
+                            OpenUrl(Updater.Website);
+                        return;
+                    }
+                    int current = Updater.CurrentBuild;
+                    if (latest > current && !(quiet && current == 0))
+                    {
+                        availableBuild = latest;
+                        btnAppUpdate.Text = "Update available";
+                        btnAppUpdate.Kind = ButtonKind.Primary;
+                        btnAppUpdate.Invalidate();
+                        DoLayoutNow();
+                        Log(AppInfo.Name + " build " + latest + " is available. Click 'Update available' at the top to install it.", Theme.Info);
+                        if (!quiet) OfferAppUpdate(latest);
+                    }
+                    else if (!quiet)
+                    {
+                        Dialogs.Info(this, "You're up to date", "This is the newest version of " + AppInfo.Name +
+                            (current > 0 ? " (build " + current + ")." : "."));
+                    }
+                });
+            });
+        }
+
+        void OfferAppUpdate(int build)
+        {
+            string have = Updater.CurrentBuild > 0 ? "You have build " + Updater.CurrentBuild + "." : "You're running a local build.";
+            if (Dialogs.Ask(this, "Update " + AppInfo.Name + "?",
+                AppInfo.Name + " build " + build + " is available. " + have +
+                "\n\nIt downloads in a few seconds, then " + AppInfo.Name + " closes, updates and opens again. Your settings and tools stay as they are.",
+                "Update and restart", "Later"))
+                StartAppUpdate(build);
+        }
+
+        void StartAppUpdate(int build)
+        {
+            if (busy != Busy.None) return;
+            SetBusy(Busy.AppUpdating);
+            Log("Downloading " + AppInfo.Name + " build " + build + "...", Theme.Info);
+            var t = new Thread(delegate()
+            {
+                Exception err = null;
+                try
+                {
+                    Updater.Download(tools, build,
+                        delegate(string label, long done, long total) { Ui(delegate { ShowTransfer(label, done, total); }); });
+                }
+                catch (Exception ex) { err = ex; }
+                Ui(delegate
+                {
+                    if (err == null)
+                    {
+                        try
+                        {
+                            SaveSettings();
+                            Updater.ApplyAndRestart();
+                            SetBusy(Busy.None);
+                            Close();
+                            return;
+                        }
+                        catch (Exception ex) { err = ex; }
+                    }
+                    bool cancelled = cancelRequested;
+                    SetBusy(Busy.None);
+                    progress.Indeterminate = false;
+                    progress.Value = 0;
+                    if (cancelled) { Log("Update cancelled.", Theme.Warn); SetStatus("Update cancelled.", Theme.Warn); return; }
+                    Log("Update failed: " + err.Message, Theme.Error);
+                    SetStatus("Update failed.", Theme.Error);
+                    bool noAccess = err is UnauthorizedAccessException || err is IOException;
+                    if (Dialogs.Ask(this, "Couldn't update " + AppInfo.Name,
+                        (noAccess ? AppInfo.Name + " can't replace itself in this folder (" + Path.GetDirectoryName(Application.ExecutablePath) + ")."
+                                  : err.Message) +
+                        "\n\nYou can download the newest version from the downloads page instead.", "Open downloads page", "Close"))
+                        OpenUrl(Updater.Website);
+                });
+            });
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        static void OpenUrl(string url)
+        {
+            try { Process.Start(url); } catch { }
         }
 
         // ------------------------------------------------------------------ downloading
@@ -833,9 +974,10 @@ namespace Grabber
             bool idle = b == Busy.None;
             btnDownload.Enabled = idle;
             btnUpdate.Enabled = idle;
+            btnAppUpdate.Enabled = idle;
             btnSettings.Enabled = idle;
             btnCancel.Enabled = !idle;
-            btnDownload.Text = b == Busy.Downloading ? "Downloading" : b == Busy.Installing ? "Setting up" : b == Busy.Updating ? "Updating" : "Download";
+            btnDownload.Text = b == Busy.Downloading ? "Downloading" : b == Busy.Installing ? "Setting up" : b == Busy.Updating || b == Busy.AppUpdating ? "Updating" : "Download";
         }
 
         void SetStatus(string s) { SetStatus(s, Theme.SubText); }

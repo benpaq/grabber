@@ -1,4 +1,7 @@
 Grabber.exe
+GrabberSetup.exe
 Grabber.settings.ini
 tools/
 portable.txt
+installer/Output/
+ci/

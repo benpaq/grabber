@@ -94,7 +94,7 @@ namespace Grabber
             }
         }
 
-        void DownloadFile(string url, string dest, string label, ProgressFn progress)
+        public void DownloadFile(string url, string dest, string label, ProgressFn progress)
         {
             var req = (HttpWebRequest)WebRequest.Create(url);
             req.UserAgent = AppInfo.Name + "/" + AppInfo.Version;

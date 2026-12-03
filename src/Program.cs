@@ -26,6 +26,7 @@ namespace Grabber
             {
                 try { SetProcessDPIAware(); } catch { }
             }
+            Updater.CleanupInBackground();
             Theme.Init();
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
