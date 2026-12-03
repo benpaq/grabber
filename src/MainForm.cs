@@ -412,6 +412,15 @@ namespace Grabber
         {
             base.OnShown(e);
             Log(AppInfo.Name + " " + AppInfo.Version + " is ready. Paste a link to get started.", Theme.Faint);
+            // First thing: is there a newer Grabber? The rest of startup (tools prompt, yt-dlp update) waits for
+            // the answer so two pop-ups never land on top of each other.
+            if (settings.GetBool("autoUpdate", true)) CheckForAppUpdate(true, ContinueStartup);
+            else ContinueStartup();
+        }
+
+        void ContinueStartup()
+        {
+            if (IsDisposed) return;
             if (!tools.AllPresent)
             {
                 var missing = new List<string>();
@@ -428,7 +437,6 @@ namespace Grabber
             }
             else if (settings.GetBool("autoUpdate", true)) StartUpdate();
             else ShowVersion();
-            if (settings.GetBool("autoUpdate", true)) CheckForAppUpdate(true);
         }
 
         void ShowVersion()
@@ -542,35 +550,39 @@ namespace Grabber
         {
             if (busy != Busy.None) return;
             if (availableBuild > Updater.CurrentBuild) OfferAppUpdate(availableBuild);
-            else CheckForAppUpdate(false);
+            else CheckForAppUpdate(false, null);
         }
 
-        /// <summary>Asks GitHub for the newest build. quiet = launch check: no dialogs, just highlights the button.</summary>
-        void CheckForAppUpdate(bool quiet)
+        /// <summary>
+        /// Asks GitHub for the newest build. Launch check (atLaunch): pops up only when an update exists and stays
+        /// silent otherwise, then runs 'then' unless the update started. Button check: always reports back.
+        /// </summary>
+        void CheckForAppUpdate(bool atLaunch, MethodInvoker then)
         {
-            if (!quiet)
-            {
-                btnAppUpdate.Enabled = false;
-                btnAppUpdate.Text = "Checking...";
-                DoLayoutNow();
-            }
+            bool quiet = atLaunch;
+            btnAppUpdate.Enabled = false;
+            btnAppUpdate.Text = "Checking...";
+            DoLayoutNow();
+            if (atLaunch) SetStatus("Checking for updates...");
             ThreadPool.QueueUserWorkItem(delegate
             {
                 int latest = -1;
                 string error = null;
-                try { latest = Updater.LatestBuild(); }
+                try { latest = Updater.LatestBuild(atLaunch ? 6000 : 15000); }
                 catch (Exception ex) { error = ex.Message; }
                 Ui(delegate
                 {
-                    if (!quiet)
-                    {
-                        btnAppUpdate.Enabled = busy == Busy.None;
-                        btnAppUpdate.Text = "Check for updates";
-                        DoLayoutNow();
-                    }
+                    btnAppUpdate.Enabled = busy == Busy.None;
+                    btnAppUpdate.Text = "Check for updates";
+                    DoLayoutNow();
                     if (error != null)
                     {
-                        if (quiet) { Log("Couldn't check for " + AppInfo.Name + " updates: " + error, Theme.Faint); return; }
+                        if (quiet)
+                        {
+                            Log("Couldn't check for " + AppInfo.Name + " updates: " + error, Theme.Faint);
+                            if (then != null) then();
+                            return;
+                        }
                         if (Dialogs.Ask(this, "Couldn't check for updates", error +
                             "\n\nYou can always get the newest version from the downloads page.", "Open downloads page", "Close"))
                             OpenUrl(Updater.Website);
@@ -584,26 +596,33 @@ namespace Grabber
                         btnAppUpdate.Kind = ButtonKind.Primary;
                         btnAppUpdate.Invalidate();
                         DoLayoutNow();
-                        Log(AppInfo.Name + " build " + latest + " is available. Click 'Update available' at the top to install it.", Theme.Info);
-                        if (!quiet) OfferAppUpdate(latest);
+                        Log(AppInfo.Name + " build " + latest + " is available.", Theme.Info);
+                        if (OfferAppUpdate(latest)) return; // updating: Grabber restarts, skip the rest of startup
+                        Log("Click 'Update available' at the top whenever you want it.", Theme.Info);
                     }
                     else if (!quiet)
                     {
                         Dialogs.Info(this, "You're up to date", "This is the newest version of " + AppInfo.Name +
                             (current > 0 ? " (build " + current + ")." : "."));
                     }
+                    if (then != null) then();
                 });
             });
         }
 
-        void OfferAppUpdate(int build)
+        /// <summary>Shows the "update available" pop-up. Returns true if the update was started.</summary>
+        bool OfferAppUpdate(int build)
         {
             string have = Updater.CurrentBuild > 0 ? "You have build " + Updater.CurrentBuild + "." : "You're running a local build.";
             if (Dialogs.Ask(this, "Update " + AppInfo.Name + "?",
                 AppInfo.Name + " build " + build + " is available. " + have +
                 "\n\nIt downloads in a few seconds, then " + AppInfo.Name + " closes, updates and opens again. Your settings and tools stay as they are.",
                 "Update and restart", "Later"))
+            {
                 StartAppUpdate(build);
+                return busy == Busy.AppUpdating;
+            }
+            return false;
         }
 
         void StartAppUpdate(int build)

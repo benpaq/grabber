@@ -32,14 +32,14 @@ namespace Grabber
         }
 
         /// <summary>Asks GitHub which build is newest. Returns 0 if there's no release. Throws on network errors.</summary>
-        public static int LatestBuild()
+        public static int LatestBuild(int timeoutMs)
         {
             ServicePointManager.SecurityProtocol |= (SecurityProtocolType)3072; // TLS 1.2
             var req = (HttpWebRequest)WebRequest.Create(Releases + "/latest");
             req.Method = "HEAD";
             req.AllowAutoRedirect = false; // the redirect target names the newest tag: .../releases/tag/build-N
             req.UserAgent = AppInfo.Name + "/" + AppInfo.Version;
-            req.Timeout = 15000;
+            req.Timeout = timeoutMs;
             using (var resp = (HttpWebResponse)req.GetResponse())
             {
                 string loc = resp.Headers["Location"] ?? "";
