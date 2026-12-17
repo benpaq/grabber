@@ -305,7 +305,13 @@ namespace Grabber
             y = linksCard.Bottom + Theme.D(12);
 
             // options card
-            int col = Theme.D(140);               // width of the left label column
+            // Left label column: as wide as its widest label in the font Windows actually uses (fixed widths cut
+            // "Custom name" off on real Windows).
+            int col = Theme.D(118);
+            foreach (Control c in new Control[] { chkVideo, chkAudio, chkCustomName })
+                col = Math.Max(col, c.GetPreferredSize(Size.Empty).Width + gap + Theme.D(4));
+            foreach (Label l in new Label[] { cookieLbl, saveLbl })
+                col = Math.Max(col, l.PreferredWidth + gap + Theme.D(4));
             int qw = Theme.D(170), rowH = Theme.D(36);
             int fx = P + col, fw = iw - col - qw - gap;
             int r = Theme.D(16);
