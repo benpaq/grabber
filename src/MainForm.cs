@@ -23,7 +23,8 @@ namespace Grabber
         Logo logo;
         Caption title, subtitle, linksCaption, logCaption, cookieLbl, cookieHint, saveLbl, lblStatus, nameHint, namePreview, varsCaption;
         Card linksCard, optionsCard, logCard;
-        InputBox urlsBox, outBox, nameBox;
+        InputBox urlsBox, outBox;
+        TokenBox nameBox;
         Toggle chkCustomName, chkVideo, chkAudio, chkThumb, chkSubs, chkTags, chkPlaylist, chkSponsor;
         Dropdown cboVideoFmt, cboRes, cboAudioFmt, cboAudioQ, cboCookies;
         FlatButton btnDownload, btnCancel, btnSettings, btnUpdate, btnAppUpdate, btnPaste, btnClear, btnBrowse, btnOpen, btnClearLog;
@@ -154,17 +155,9 @@ namespace Grabber
             btnOpen.Click += delegate { OpenFolder(outBox.Text); };
             chkCustomName = CardToggle("Custom name", false);
             nameHint = new Caption("Files are named after the video title.", Theme.Ui(9.5f), Theme.Faint);
-            nameBox = new InputBox(false, "e.g. " + FileNamer.DefaultCustom);
-            nameBox.Box.TextChanged += delegate { UpdateNamePreview(); };
-            nameBox.Box.AllowDrop = true;
-            nameBox.Box.DragEnter += NameDragOver;
-            nameBox.Box.DragOver += NameDragOver;
-            nameBox.Box.DragDrop += NameDragDrop;
-            // the box's padding around the text accepts drops too
-            nameBox.AllowDrop = true;
-            nameBox.DragEnter += NameDragOver;
-            nameBox.DragOver += NameDragOver;
-            nameBox.DragDrop += NameDragDrop;
+            nameBox = new TokenBox();
+            nameBox.Cue = "Type a name and drag variables in";
+            nameBox.TextChanged += delegate { UpdateNamePreview(); };
             varsCaption = new Caption("Drag these into the box, or click one to add it at the cursor:", Theme.Ui(8.75f), Theme.Faint);
             foreach (FileNamer.Variable v in FileNamer.Variables)
             {
@@ -182,7 +175,7 @@ namespace Grabber
                 if (chkCustomName.Checked && nameBox.Text.Trim().Length == 0) nameBox.Text = FileNamer.DefaultCustom;
                 UpdateNamePreview();
                 DoLayoutNow();
-                if (chkCustomName.Checked && Visible) nameBox.Box.Focus();
+                if (chkCustomName.Checked && Visible) nameBox.Focus();
             };
             tip.SetToolTip(chkCustomName,
                 "Off: files are named after the video title, like before.\n" +
@@ -415,62 +408,9 @@ namespace Grabber
             tip.SetToolTip(namePreview, namePreview.Text);
         }
 
-        /// <summary>While a chip is dragged over the name box, move the caret to where it would land.</summary>
-        void NameDragOver(object sender, DragEventArgs e)
-        {
-            if (!e.Data.GetDataPresent(DataFormats.UnicodeText) && !e.Data.GetDataPresent(DataFormats.Text)) { e.Effect = DragDropEffects.None; return; }
-            e.Effect = DragDropEffects.Copy;
-            TextBox b = nameBox.Box;
-            if (!b.Focused) b.Focus();
-            b.SelectionStart = DropIndex(b, b.PointToClient(new Point(e.X, e.Y)));
-            b.SelectionLength = 0;
-        }
-
-        void NameDragDrop(object sender, DragEventArgs e)
-        {
-            string t = e.Data.GetData(DataFormats.UnicodeText) as string ?? e.Data.GetData(DataFormats.Text) as string;
-            if (string.IsNullOrEmpty(t)) return;
-            TextBox b = nameBox.Box;
-            int at = DropIndex(b, b.PointToClient(new Point(e.X, e.Y)));
-            t = t.Replace("\r", "").Replace("\n", " ");
-            b.Text = b.Text.Insert(at, t);
-            b.SelectionStart = at + t.Length;
-            b.SelectionLength = 0;
-            b.Focus();
-        }
-
-        /// <summary>Character position under a point in a single-line text box: the gap between letters closest to x.</summary>
-        static int DropIndex(TextBox b, Point p)
-        {
-            string t = b.Text;
-            if (t.Length == 0 || p.X <= 0) return 0;
-            int x0 = b.GetPositionFromCharIndex(0).X; // negative when the text is scrolled sideways
-            int best = t.Length, bestDist = int.MaxValue;
-            for (int i = 0; i <= t.Length; i++)
-            {
-                int x = x0 + (i == 0 ? 0 : TextRenderer.MeasureText(t.Substring(0, i), b.Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width);
-                int d = Math.Abs(x - p.X);
-                if (d < bestDist) { bestDist = d; best = i; }
-            }
-            return OutsideVariable(t, best);
-        }
-
-        /// <summary>Never land inside an existing {VARIABLE}: snap to whichever edge of it is closer.</summary>
-        static int OutsideVariable(string t, int at)
-        {
-            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(t, @"\{[^{}]*\}"))
-                if (at > m.Index && at < m.Index + m.Length)
-                    return at - m.Index < m.Length / 2.0 ? m.Index : m.Index + m.Length;
-            return at;
-        }
-
         void InsertVariable(string name)
         {
-            TextBox b = nameBox.Box;
-            b.Focus();
-            if (b.SelectionLength == 0) b.SelectionStart = OutsideVariable(b.Text, b.SelectionStart);
-            b.SelectedText = "{" + name + "}";
-            UpdateNamePreview();
+            nameBox.InsertVariable(name);
         }
 
         void UpdateEnabled()

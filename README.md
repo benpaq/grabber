@@ -46,7 +46,8 @@ installer; the portable exe replaces itself. Either way Grabber closes, updates 
 ## Custom file names
 
 Switch on **Custom name** to name files your way. Type any text and drag variables into the box (or click one to
-add it at the cursor). Variables can be written as `{TITLE}` or just `TITLE`. A preview shows what Rick Astley's
+add it at the cursor). Variables show up as tiles inside the box; Backspace removes a whole tile and Ctrl+Z undoes.
+Typing `{TITLE}`, or `TITLE` followed by a space, turns into a tile too. A preview shows what Rick Astley's
 "Never Gonna Give You Up" would be saved as.
 
 | Variable | What it is | Rick Roll example |
