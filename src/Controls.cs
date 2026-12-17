@@ -501,6 +501,73 @@ namespace Grabber
         }
     }
 
+    /// <summary>A variable "chip" you can drag into a text box (or click to insert at the cursor).</summary>
+    class VarChip : PaintedControl
+    {
+        public readonly string Insert;
+        Point downAt;
+        bool dragged;
+        public event EventHandler Picked;
+
+        public VarChip(string name)
+        {
+            Text = name;
+            Insert = "{" + name + "}";
+            Font = Theme.Semibold(8.75f);
+            BackColor = Theme.Card;
+            Cursor = Cursors.SizeAll;
+            TabStop = false;
+        }
+
+        public override Size GetPreferredSize(Size proposed)
+        {
+            Size t = TextRenderer.MeasureText(Text, Font);
+            return new Size(t.Width + Theme.D(18), Theme.D(28));
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            downAt = e.Location;
+            dragged = false;
+            pressed = e.Button == MouseButtons.Left;
+            Invalidate();
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (e.Button != MouseButtons.Left || dragged) return;
+            Size slop = SystemInformation.DragSize;
+            if (Math.Abs(e.X - downAt.X) < slop.Width && Math.Abs(e.Y - downAt.Y) < slop.Height) return;
+            dragged = true;
+            var data = new DataObject();
+            data.SetData(DataFormats.UnicodeText, Insert);
+            data.SetData(DataFormats.Text, Insert);
+            DoDragDrop(data, DragDropEffects.Copy);
+            pressed = false;
+            Invalidate();
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            bool click = pressed && !dragged && ClientRectangle.Contains(e.Location);
+            pressed = false;
+            Invalidate();
+            if (click && Picked != null) Picked(this, EventArgs.Empty);
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            Color fill = pressed ? Theme.Pressed : hover ? Theme.Hover : Theme.Input;
+            Color border = hover ? Theme.Accent : Theme.InputBorder;
+            Theme.FillRound(g, ClientRectangle, Theme.D(4), fill, border); // square tile, slightly softened
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, hover ? Theme.Text : Theme.LogText,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        }
+    }
+
     /// <summary>Thin horizontal divider line.</summary>
     class Divider : Control
     {

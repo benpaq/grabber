@@ -21,15 +21,16 @@ namespace Grabber
 
         // controls
         Logo logo;
-        Caption title, subtitle, linksCaption, logCaption, cookieLbl, cookieHint, saveLbl, lblStatus;
+        Caption title, subtitle, linksCaption, logCaption, cookieLbl, cookieHint, saveLbl, lblStatus, nameHint, namePreview, varsCaption;
         Card linksCard, optionsCard, logCard;
-        InputBox urlsBox, outBox;
-        Toggle chkVideo, chkAudio, chkThumb, chkSubs, chkTags, chkPlaylist, chkSponsor;
+        InputBox urlsBox, outBox, nameBox;
+        Toggle chkCustomName, chkVideo, chkAudio, chkThumb, chkSubs, chkTags, chkPlaylist, chkSponsor;
         Dropdown cboVideoFmt, cboRes, cboAudioFmt, cboAudioQ, cboCookies;
         FlatButton btnDownload, btnCancel, btnSettings, btnUpdate, btnAppUpdate, btnPaste, btnClear, btnBrowse, btnOpen, btnClearLog;
         Divider divider;
         SlimProgress progress;
         RichTextBox rtbLog;
+        readonly List<VarChip> chips = new List<VarChip>();
         ToolTip tip;
 
         TextBox txtUrls { get { return urlsBox.Box; } }
@@ -151,9 +152,46 @@ namespace Grabber
             btnOpen = new FlatButton("Open", ButtonKind.Secondary, Theme.GFolder);
             btnBrowse.Click += delegate { BrowseOutput(); };
             btnOpen.Click += delegate { OpenFolder(outBox.Text); };
+            chkCustomName = CardToggle("Custom name", false);
+            nameHint = new Caption("Files are named after the video title.", Theme.Ui(9.5f), Theme.Faint);
+            nameBox = new InputBox(false, "e.g. " + FileNamer.DefaultCustom);
+            nameBox.Box.TextChanged += delegate { UpdateNamePreview(); };
+            nameBox.Box.AllowDrop = true;
+            nameBox.Box.DragEnter += NameDragOver;
+            nameBox.Box.DragOver += NameDragOver;
+            nameBox.Box.DragDrop += NameDragDrop;
+            // the box's padding around the text accepts drops too
+            nameBox.AllowDrop = true;
+            nameBox.DragEnter += NameDragOver;
+            nameBox.DragOver += NameDragOver;
+            nameBox.DragDrop += NameDragDrop;
+            varsCaption = new Caption("Drag these into the box, or click one to add it at the cursor:", Theme.Ui(8.75f), Theme.Faint);
+            foreach (FileNamer.Variable v in FileNamer.Variables)
+            {
+                var chip = new VarChip(v.Name);
+                chip.Picked += delegate(object sender, EventArgs e) { InsertVariable(((VarChip)sender).Text); };
+                tip.SetToolTip(chip, "{" + v.Name + "}  " + v.Description + "\nRick Roll: " +
+                    (v.Example.Length == 0 ? "(blank, it isn't in a playlist)" : v.Example));
+                chips.Add(chip);
+            }
+            namePreview = new Caption("", Theme.Ui(8.75f), Theme.SubText);
+            namePreview.AutoSize = false;
+            namePreview.AutoEllipsis = true;
+            chkCustomName.CheckedChanged += delegate
+            {
+                if (chkCustomName.Checked && nameBox.Text.Trim().Length == 0) nameBox.Text = FileNamer.DefaultCustom;
+                UpdateNamePreview();
+                DoLayoutNow();
+                if (chkCustomName.Checked && Visible) nameBox.Box.Focus();
+            };
+            tip.SetToolTip(chkCustomName,
+                "Off: files are named after the video title, like before.\n" +
+                "On: build your own name from variables like {CHANNEL} - {TITLE}.");
             optionsCard.Controls.AddRange(new Control[] {
                 chkVideo, cboVideoFmt, cboRes, chkAudio, cboAudioFmt, cboAudioQ, chkTags, divider,
-                chkThumb, chkSubs, chkPlaylist, chkSponsor, cookieLbl, cboCookies, cookieHint, saveLbl, outBox, btnBrowse, btnOpen });
+                chkThumb, chkSubs, chkPlaylist, chkSponsor, cookieLbl, cboCookies, cookieHint, saveLbl, outBox, btnBrowse, btnOpen,
+                chkCustomName, nameHint, nameBox, namePreview, varsCaption });
+            optionsCard.Controls.AddRange(chips.ToArray());
             Controls.Add(optionsCard);
 
             tip.SetToolTip(cboVideoFmt,
@@ -201,7 +239,10 @@ namespace Grabber
             logCard.Controls.AddRange(new Control[] { logCaption, btnClearLog, rtbLog });
             Controls.Add(logCard);
 
-            chkVideo.CheckedChanged += delegate { UpdateEnabled(); };
+            chkVideo.CheckedChanged += delegate { UpdateEnabled(); UpdateNamePreview(); };
+            chkAudio.CheckedChanged += delegate { UpdateNamePreview(); };
+            cboVideoFmt.SelectedIndexChanged += delegate { UpdateNamePreview(); };
+            cboAudioFmt.SelectedIndexChanged += delegate { UpdateNamePreview(); };
             chkAudio.CheckedChanged += delegate { UpdateEnabled(); };
             cboAudioFmt.SelectedIndexChanged += delegate { UpdateEnabled(); };
             cboCookies.UserChanged += delegate
@@ -213,8 +254,8 @@ namespace Grabber
 
             // size: comfortable by default, but never bigger than the screen
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            ClientSize = new Size(Math.Min(Theme.D(880), wa.Width - 40), Math.Min(Theme.D(800), wa.Height - 60));
-            MinimumSize = new Size(Math.Min(Theme.D(760), wa.Width), Math.Min(Theme.D(720), wa.Height));
+            ClientSize = new Size(Math.Min(Theme.D(880), wa.Width - 40), Math.Min(Theme.D(920), wa.Height - 60));
+            MinimumSize = new Size(Math.Min(Theme.D(760), wa.Width), Math.Min(Theme.D(770), wa.Height));
 
             ResumeLayout(false);
             DoLayoutNow();
@@ -271,7 +312,7 @@ namespace Grabber
             y = linksCard.Bottom + Theme.D(12);
 
             // options card
-            int col = Theme.D(118);               // width of the left label column
+            int col = Theme.D(140);               // width of the left label column
             int qw = Theme.D(170), rowH = Theme.D(36);
             int fx = P + col, fw = iw - col - qw - gap;
             int r = Theme.D(16);
@@ -304,7 +345,34 @@ namespace Grabber
             btnOpen.SetBounds(P + iw - ow, r, ow, rowH);
             btnBrowse.SetBounds(btnOpen.Left - Theme.D(8) - brw, r, brw, rowH);
             outBox.SetBounds(fx, r, btnBrowse.Left - Theme.D(8) - fx, rowH);
-            r += rowH + P;
+            r += rowH + Theme.D(10);
+            chkCustomName.SetBounds(P, r, col - gap, rowH);
+            bool custom = chkCustomName.Checked;
+            nameHint.Visible = !custom;
+            nameBox.Visible = namePreview.Visible = varsCaption.Visible = custom;
+            foreach (VarChip c in chips) c.Visible = custom;
+            nameHint.Location = new Point(fx + Theme.D(2), r + (rowH - nameHint.Height) / 2);
+            nameBox.SetBounds(fx, r, P + iw - fx, rowH);
+            if (custom)
+            {
+                r += rowH + Theme.D(6);
+                namePreview.SetBounds(fx + Theme.D(2), r, P + iw - fx - Theme.D(2), Theme.D(20));
+                r += Theme.D(20) + Theme.D(8);
+                varsCaption.Location = new Point(fx + Theme.D(2), r);
+                r += varsCaption.Height + Theme.D(6);
+                // chips wrap onto as many lines as they need
+                int cx = fx, ch = Theme.D(28), cgap = Theme.D(6);
+                foreach (VarChip c in chips)
+                {
+                    int cw = c.GetPreferredSize(Size.Empty).Width;
+                    if (cx + cw > P + iw && cx > fx) { cx = fx; r += ch + cgap; }
+                    c.SetBounds(cx, r, cw, ch);
+                    cx += cw + cgap;
+                }
+                r += ch;
+            }
+            else r += rowH;
+            r += P;
             optionsCard.SetBounds(M, y, W, r);
             y = optionsCard.Bottom + Theme.D(16);
 
@@ -324,6 +392,85 @@ namespace Grabber
             bw = Math.Max(btnClearLog.GetPreferredSize(Size.Empty).Width, Theme.D(64));
             btnClearLog.SetBounds(P + iw - bw, Theme.D(12), bw, Theme.D(28));
             rtbLog.SetBounds(P, Theme.D(48), iw + Theme.D(6), lh - Theme.D(48) - Theme.D(12));
+        }
+
+        // ------------------------------------------------------------------ custom file names
+
+        void UpdateNamePreview()
+        {
+            if (namePreview == null) return;
+            string ext = chkVideo.Checked ? (cboVideoFmt.SelectedIndex == 2 ? "mkv" : "mp4")
+                       : chkAudio.Checked ? ArgBuilder.AudioFormatCodes[cboAudioFmt.SelectedIndex] : "png";
+            string name = FileNamer.Preview(nameBox.Text, ext);
+            if (name.Length == 0)
+            {
+                namePreview.Text = "Empty name - files will be named after the video title.";
+                namePreview.ForeColor = Theme.Warn;
+            }
+            else
+            {
+                namePreview.Text = "The Rick Roll would save as:  " + name.Replace("/", "  \u203A  ");
+                namePreview.ForeColor = Theme.SubText;
+            }
+            tip.SetToolTip(namePreview, namePreview.Text);
+        }
+
+        /// <summary>While a chip is dragged over the name box, move the caret to where it would land.</summary>
+        void NameDragOver(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.UnicodeText) && !e.Data.GetDataPresent(DataFormats.Text)) { e.Effect = DragDropEffects.None; return; }
+            e.Effect = DragDropEffects.Copy;
+            TextBox b = nameBox.Box;
+            if (!b.Focused) b.Focus();
+            b.SelectionStart = DropIndex(b, b.PointToClient(new Point(e.X, e.Y)));
+            b.SelectionLength = 0;
+        }
+
+        void NameDragDrop(object sender, DragEventArgs e)
+        {
+            string t = e.Data.GetData(DataFormats.UnicodeText) as string ?? e.Data.GetData(DataFormats.Text) as string;
+            if (string.IsNullOrEmpty(t)) return;
+            TextBox b = nameBox.Box;
+            int at = DropIndex(b, b.PointToClient(new Point(e.X, e.Y)));
+            t = t.Replace("\r", "").Replace("\n", " ");
+            b.Text = b.Text.Insert(at, t);
+            b.SelectionStart = at + t.Length;
+            b.SelectionLength = 0;
+            b.Focus();
+        }
+
+        /// <summary>Character position under a point in a single-line text box: the gap between letters closest to x.</summary>
+        static int DropIndex(TextBox b, Point p)
+        {
+            string t = b.Text;
+            if (t.Length == 0 || p.X <= 0) return 0;
+            int x0 = b.GetPositionFromCharIndex(0).X; // negative when the text is scrolled sideways
+            int best = t.Length, bestDist = int.MaxValue;
+            for (int i = 0; i <= t.Length; i++)
+            {
+                int x = x0 + (i == 0 ? 0 : TextRenderer.MeasureText(t.Substring(0, i), b.Font, Size.Empty, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width);
+                int d = Math.Abs(x - p.X);
+                if (d < bestDist) { bestDist = d; best = i; }
+            }
+            return OutsideVariable(t, best);
+        }
+
+        /// <summary>Never land inside an existing {VARIABLE}: snap to whichever edge of it is closer.</summary>
+        static int OutsideVariable(string t, int at)
+        {
+            foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(t, @"\{[^{}]*\}"))
+                if (at > m.Index && at < m.Index + m.Length)
+                    return at - m.Index < m.Length / 2.0 ? m.Index : m.Index + m.Length;
+            return at;
+        }
+
+        void InsertVariable(string name)
+        {
+            TextBox b = nameBox.Box;
+            b.Focus();
+            if (b.SelectionLength == 0) b.SelectionStart = OutsideVariable(b.Text, b.SelectionStart);
+            b.SelectedText = "{" + name + "}";
+            UpdateNamePreview();
         }
 
         void UpdateEnabled()
@@ -352,6 +499,9 @@ namespace Grabber
             cboAudioFmt.SelectedIndex = settings.GetInt("afmt", 0);
             cboAudioQ.SelectedIndex = settings.GetInt("aq", 0);
             cboCookies.SelectedIndex = settings.GetInt("cookies", 0);
+            nameBox.Text = settings.Get("customNameText", FileNamer.DefaultCustom);
+            chkCustomName.Checked = settings.GetBool("customName", false);
+            UpdateNamePreview();
             int w = settings.GetInt("winW", 0), h = settings.GetInt("winH", 0);
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
             if (w >= MinimumSize.Width && h >= MinimumSize.Height && w <= wa.Width && h <= wa.Height) Size = new Size(w, h);
@@ -373,6 +523,8 @@ namespace Grabber
             settings.Set("afmt", cboAudioFmt.SelectedIndex);
             settings.Set("aq", cboAudioQ.SelectedIndex);
             settings.Set("cookies", cboCookies.SelectedIndex);
+            settings.Set("customName", chkCustomName.Checked);
+            settings.Set("customNameText", nameBox.Text);
             if (WindowState == FormWindowState.Normal) { settings.Set("winW", Width); settings.Set("winH", Height); }
             settings.Save();
         }
@@ -730,7 +882,8 @@ namespace Grabber
             o.Cookies = CookieCode();
             o.CookiesFile = settings.Get("cookiesFile", "");
             o.OutputDir = outDir;
-            o.FileTemplate = settings.Get("template", ArgBuilder.DefaultTemplate);
+            string customTemplate = chkCustomName.Checked ? FileNamer.ToTemplate(nameBox.Text) : null;
+            o.FileTemplate = customTemplate ?? settings.Get("template", ArgBuilder.DefaultTemplate);
             o.ExtraArgs = settings.Get("extra", "");
 
             var passes = ArgBuilder.Build(o, tools);

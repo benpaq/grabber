@@ -38,9 +38,36 @@ installer; the portable exe replaces itself. Either way Grabber closes, updates 
 - Video: H.264 MP4 that plays and edits anywhere, highest-resolution MP4 (4K+), or untouched MKV, with a quality cap
 - Audio: MP3, M4A, Opus, WAV or FLAC, with cover art and tags
 - Thumbnail (PNG), English subtitles (.srt), whole playlists, SponsorBlock cutting
+- Custom file names (off by default) built from variables you drag in, with a live preview
 - Sign in via Firefox (or a cookies.txt file) for age-restricted and members-only videos
 - Real progress bar, Stop/resume, and an Activity log with tips when something goes wrong
 - Updates yt-dlp on launch, with a Nightly channel for the newest YouTube fixes
+
+## Custom file names
+
+Switch on **Custom name** to name files your way. Type any text and drag variables into the box (or click one to
+add it at the cursor). Variables can be written as `{TITLE}` or just `TITLE`. A preview shows what Rick Astley's
+"Never Gonna Give You Up" would be saved as.
+
+| Variable | What it is | Rick Roll example |
+|---|---|---|
+| `{TITLE}` | Video title | Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster) |
+| `{CHANNEL}` | Channel name | Rick Astley |
+| `{CHANNELID}` | Channel ID | UCuAXFkgsw1L7xaCfnd5JJOw |
+| `{CHANNEL@}` | Channel @handle | @RickAstleyYT |
+| `{VIDEOID}` | Video ID | dQw4w9WgXcQ |
+| `{ARTIST}` | Artist (falls back to the channel) | Rick Astley |
+| `{TRACK}` | Song name (falls back to the title) | Never Gonna Give You Up |
+| `{DATE}` | Upload date | 2009-10-25 |
+| `{YEAR}` | Upload year | 2009 |
+| `{TODAY}` | Date you downloaded it | (today) |
+| `{QUALITY}` | Video resolution (blank for audio) | 1080p |
+| `{PLAYLIST}` | Playlist name (blank for single videos) | |
+| `{INDEX}` | Position in the playlist | |
+| `{SITE}` | Site it came from | Youtube |
+
+A `/` or `\` makes folders, e.g. `{CHANNEL}/{TITLE}` puts each channel's videos in its own folder.
+Characters Windows doesn't allow in file names (like `:` or `|`) become `_`.
 
 ## If something breaks
 

@@ -47,7 +47,7 @@ namespace Grabber
             var reset = new FlatButton("Reset", ButtonKind.Ghost, null);
             reset.BackColor = Theme.Card;
             txtTemplate = Field(card, "File names", settings.Get("template", ArgBuilder.DefaultTemplate),
-                "e.g.  %(uploader)s - %(title)s.%(ext)s   or   %(title)s [%(id)s].%(ext)s", P, ref cy, cw, reset);
+                "yt-dlp template for power users. The main window's Custom name switch overrides this when it's on.", P, ref cy, cw, reset);
             reset.Click += delegate { txtTemplate.Text = ArgBuilder.DefaultTemplate; };
 
             txtExtra = Field(card, "Extra yt-dlp options", settings.Get("extra", ""),
